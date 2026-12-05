@@ -391,12 +391,22 @@ void main() {
 
     } else {
         sceneRad = opaqueRad;
-        if (hasTransLayer || transLayer.a > 1e-3) sceneRad = sceneRad * (1.0 - transLayer.a) + transLayer.rgb;
+        if (hasTransLayer || transLayer.a > 1e-3) {
+            if (matCode == MAT_GLASS && transLayer.a > 1e-3) {
+                float maxT     = max(transLayer.r, max(transLayer.g, transLayer.b));
+                vec3  glassHue = maxT > 1e-4 ? clamp(transLayer.rgb / maxT, 0.0, 1.0) : vec3(1.0);
+                vec3  absorb   = mix(vec3(1.0), glassHue, saturate(transLayer.a * 0.85));
+                sceneRad       = sceneRad * absorb * (1.0 - transLayer.a) + transLayer.rgb;
+            } else {
+                sceneRad = sceneRad * (1.0 - transLayer.a) + transLayer.rgb;
+            }
+        }
 
         float smoothness = gbuf2.r;
         float f0Code     = gbuf2.g;
         if (!isSky && !isHand && smoothness > 0.30) {
             vec3  surfN  = decodeNormal(gbuf1.xy);
+            if (hasTransLayer && dot(surfN, viewRay) > 0.0) surfN = -surfN;
             float rough  = 1.0 - smoothness;
             vec3  microN = surfN;
 #ifdef ROUGH_REFLECTIONS
@@ -409,6 +419,7 @@ void main() {
             bool  metallic = isMetalCode(f0Code);
             float rootF0   = sqrt(clamp(f0Code, 0.0, 0.20));
             float reflF    = (metallic ? fresnelSchlick(nv, f0Code) : fresnelDielectric(nv, 1.0, (1.0 + rootF0) / (1.0 - rootF0))) * smoothstep(0.30, 0.70, smoothness);
+            if (hasTransLayer && matCode == MAT_GLASS && !metallic) reflF = max(reflF, 0.075 * smoothstep(0.30, 0.70, smoothness));
 
             vec3  missEnv = camSubmerged ? uwHorizonRad : (getSkyReflection(mat3(gbufferModelViewInverse) * reflRay) * skyOcclusion(lmSky));
             float hitLen  = -1.0;
